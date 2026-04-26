@@ -5,6 +5,8 @@
 #include <chrono>
 #include <limits>
 #include <iomanip>
+#include <cmath>
+#include <sstream>
 
 using namespace std;
 using namespace std::chrono;
@@ -260,6 +262,8 @@ void generateDummyData(vector<Mahasiswa> &db)
 void searchByNPM(const vector<Mahasiswa> &v, string target)
 {
     target = toUpper(target);
+
+    // === BINARY SEARCH ===
     int low = 0, high = v.size() - 1;
     auto start = high_resolution_clock::now();
 
@@ -279,15 +283,82 @@ void searchByNPM(const vector<Mahasiswa> &v, string target)
     }
 
     auto stop = high_resolution_clock::now();
+    long long binaryTime = duration_cast<nanoseconds>(stop - start).count();
+
+    // === LINEAR SEARCH ===
+    auto start2 = high_resolution_clock::now();
+    int resIdxLinear = -1;
+    for (int i = 0; i < v.size(); i++)
+    {
+        if (v[i].npm == target)
+        {
+            resIdxLinear = i;
+            break;
+        }
+    }
+    auto stop2 = high_resolution_clock::now();
+    long long linearTime = duration_cast<nanoseconds>(stop2 - start2).count();
+
+    // === JUMP SEARCH ===
+    int n = v.size();
+    int step = sqrt(n);
+    int prev = 0;
+    auto start3 = high_resolution_clock::now();
+    int resIdxJump = -1;
+    while (prev < n && v[min(step, n) - 1].npm < target)
+    {
+        prev = step;
+        step += sqrt(n);
+        if (prev >= n)
+            break;
+    }
+    for (int i = prev; i < min(step, n); i++)
+    {
+        if (v[i].npm == target)
+        {
+            resIdxJump = i;
+            break;
+        }
+    }
+    auto stop3 = high_resolution_clock::now();
+    long long jumpTime = duration_cast<nanoseconds>(stop3 - start3).count();
+
+    // === OUTPUT HASIL ===
+    cout << "\n";
     if (resIdx != -1)
-    {
-        cout << "\n[DITEMUKAN] " << v[resIdx].nama << " | " << v[resIdx].prodi << " | IPK: " << v[resIdx].ipk << endl;
-    }
+        cout << "[DITEMUKAN] " << v[resIdx].nama << " | " << v[resIdx].prodi << " | IPK: " << v[resIdx].ipk << "\n";
     else
-    {
-        cout << "\n[!] NPM " << target << " tidak ditemukan." << endl;
-    }
-    cout << "Waktu Pencarian: " << duration_cast<nanoseconds>(stop - start).count() << " ns\n";
+        cout << "[!] NPM " << target << " tidak ditemukan.\n";
+
+    // === TABEL PERBANDINGAN ===
+    cout << "\n--- PERBANDINGAN ALGORITMA PENCARIAN ---\n";
+    cout << setfill('=') << setw(45) << "" << endl;
+    cout << setfill(' ') << left
+         << "| " << setw(20) << "Algoritma"
+         << "| " << setw(20) << "Waktu (ns)" << "|\n";
+    cout << setfill('-') << setw(45) << "" << endl;
+    cout << setfill(' ') << left
+         << "| " << setw(20) << "Binary Search"
+         << "| " << setw(20) << binaryTime << "|\n"
+         << "| " << setw(20) << "Linear Search"
+         << "| " << setw(20) << linearTime << "|\n"
+         << "| " << setw(20) << "Jump Search"
+         << "| " << setw(20) << jumpTime << "|\n";
+    cout << setfill('=') << setw(45) << "" << setfill(' ') << "\n";
+
+    // Kesimpulan otomatis
+    long long fastest = min({binaryTime, linearTime, jumpTime});
+    string fastestName = (fastest == binaryTime) ? "Binary Search" : (fastest == linearTime) ? "Linear Search"
+                                                                                             : "Jump Search";
+    cout << ">> " << fastestName << " paling cepat pada pencarian ini.\n";
+
+    long long ratio = linearTime / max(binaryTime, 1LL);
+    if (ratio > 2)
+        cout << ">> Binary Search lebih cepat " << ratio << "x dari Linear Search\n";
+    else if (binaryTime < linearTime)
+        cout << ">> Binary Search sedikit lebih cepat dari Linear Search\n";
+    else if (linearTime < binaryTime && linearTime == fastest)
+        cout << ">> Linear Search menang karena data ditemukan di posisi awal\n";
 }
 
 void searchGeneric(const vector<Mahasiswa> &v, string query, int mode)
@@ -316,9 +387,9 @@ void searchGeneric(const vector<Mahasiswa> &v, string query, int mode)
             match = true;
         else if (mode == 4)
         {
-            // Konversi sekali saja per baris untuk IPK
-            string ipkStr = to_string(m.ipk).substr(0, 4); // Alternatif cepat
-            if (ipkStr.find(query) != string::npos)
+            ostringstream oss;
+            oss << fixed << setprecision(2) << m.ipk;
+            if (oss.str().find(query) != string::npos)
                 match = true;
         }
 
@@ -348,6 +419,7 @@ void searchGeneric(const vector<Mahasiswa> &v, string query, int mode)
 int main()
 {
     vector<Mahasiswa> database;
+    srand(time(0));
     generateDummyData(database);
 
     // Sorting awal wajib untuk Binary Search
@@ -363,9 +435,10 @@ int main()
         cout << "1. Cari berdasarkan NPM (Binary Search)\n";
         cout << "2. Cari berdasarkan Nama\n";
         cout << "3. Cari berdasarkan Prodi\n";
-        cout << "4. Cari berdasarkan IPK\n";
-        cout << "5. TAMPILKAN SEMUA DATA (Show All)\n";
-        cout << "6. Keluar\n";
+        cout << "4. Cari berdasarkan IPK (exact)\n";
+        cout << "5. Cari berdasarkan Range IPK\n";
+        cout << "6. TAMPILKAN SEMUA DATA (Show All)\n";
+        cout << "7. Keluar\n";
         cout << "----------------------------------------\n";
         cout << "Pilihan: ";
         pilihan = getValidatedInt();
@@ -375,7 +448,14 @@ int main()
             string s;
             cout << "Masukkan NPM: ";
             cin >> s;
-            searchByNPM(database, s);
+            if (s.length() != 9)
+            {
+                cout << "[!] Format NPM tidak valid! NPM harus 9 karakter (contoh: G1A025001)\n";
+            }
+            else
+            {
+                searchByNPM(database, s);
+            }
         }
         else if (pilihan >= 2 && pilihan <= 4)
         {
@@ -387,9 +467,55 @@ int main()
         }
         else if (pilihan == 5)
         {
+            float minIPK, maxIPK;
+            cout << "IPK minimum: ";
+            cin >> minIPK;
+            cout << "IPK maksimum: ";
+            cin >> maxIPK;
+
+            int count = 0;
+            auto start = high_resolution_clock::now();
+
+            cout << "\n--- HASIL PENCARIAN RANGE IPK ---\n";
+            cout << setfill('=') << setw(70) << "" << endl;
+            cout << setfill(' ') << left
+                 << "| " << setw(13) << "NPM"
+                 << "| " << setw(30) << "Nama"
+                 << "| " << setw(15) << "Prodi"
+                 << "| IPK |\n";
+            cout << setfill('-') << setw(70) << "" << endl;
+            cout << setfill(' ');
+
+            for (const auto &m : database)
+            {
+                if (m.ipk >= minIPK && m.ipk <= maxIPK)
+                {
+                    cout << "| " << left << setw(13) << m.npm
+                         << "| " << setw(30) << (m.nama.length() > 28 ? m.nama.substr(0, 27) + ".." : m.nama)
+                         << "| " << setw(15) << m.prodi
+                         << "| " << fixed << setprecision(2) << m.ipk << " |\n";
+                    count++;
+                }
+            }
+
+            auto stop = high_resolution_clock::now();
+            cout << setfill('=') << setw(70) << "" << setfill(' ') << "\n";
+            cout << "Total: " << count << " mahasiswa | Waktu: "
+                 << duration_cast<microseconds>(stop - start).count() << " us\n";
+        }
+        else if (pilihan == 6)
+        {
             showAllData(database);
         }
-    } while (pilihan != 6);
+        else if (pilihan == 7)
+        {
+            cout << "Terima kasih telah menggunakan program ini. Sampai jumpa!\n";
+        }
+        else
+        {
+            cout << "Pilihan tidak valid! Silakan coba lagi.\n";
+        }
+    } while (pilihan != 7);
 
     return 0;
 }
